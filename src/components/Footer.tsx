@@ -29,7 +29,7 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         {/* Required Legal Links */}
-        <div className="flex items-center gap-3 text-xs font-medium text-[#5E7166]">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-medium text-[#5E7166]">
           <button
             onClick={onOpenPrivacyPage}
             className="hover:text-[#122B1E] hover:underline transition-colors"
@@ -58,7 +58,7 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         {/* Actions & Disclaimer */}
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
           <span className="text-[#7A8C80]">Informational aid only · Not financial advice</span>
           <span>·</span>
           <button

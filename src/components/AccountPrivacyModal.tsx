@@ -14,9 +14,11 @@ interface AccountPrivacyModalProps {
   onOpenPrivacyPage: () => void;
   onOpenTermsPage: () => void;
   onResetData: () => void;
+  onEraseFirestoreData?: () => Promise<void> | void;
   budgetData: any;
   commitmentsData: any[];
   expensesData: any[];
+  transactionsData?: any[];
 }
 
 export const AccountPrivacyModal: React.FC<AccountPrivacyModalProps> = ({
@@ -25,13 +27,16 @@ export const AccountPrivacyModal: React.FC<AccountPrivacyModalProps> = ({
   onOpenPrivacyPage,
   onOpenTermsPage,
   onResetData,
+  onEraseFirestoreData,
   budgetData,
   commitmentsData,
   expensesData,
+  transactionsData = [],
 }) => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isErasing, setIsErasing] = useState(false);
 
   if (!isOpen) return null;
 
@@ -50,6 +55,7 @@ export const AccountPrivacyModal: React.FC<AccountPrivacyModalProps> = ({
       budget: budgetData,
       commitments: commitmentsData,
       expenses: expensesData,
+      transactions: transactionsData,
     };
 
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(exportPayload, null, 2));
@@ -156,7 +162,7 @@ export const AccountPrivacyModal: React.FC<AccountPrivacyModalProps> = ({
             <div>
               <p className="text-xs font-bold text-[#122B1E]">Export Financial Data (JSON)</p>
               <p className="text-[11px] text-[#5E7166]">
-                Download your complete income, expenses, commitments, and settings as a JSON file.
+                Download your budget plan, savings goals, commitments, expenses, and transactions ({transactionsData.length} ledger records).
               </p>
             </div>
             <button
@@ -185,28 +191,41 @@ export const AccountPrivacyModal: React.FC<AccountPrivacyModalProps> = ({
               className="w-full p-3 bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] rounded-2xl text-xs font-bold text-[#991B1B] flex items-center justify-center gap-2 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Reset Local Financial Plan Data</span>
+              <span>{user ? 'Erase Cloud Financial Data (Firestore)' : 'Reset Local Demo Data'}</span>
             </button>
           ) : (
             <div className="p-4 bg-[#FEF2F2] border border-[#FCA5A5] rounded-2xl space-y-3">
               <div className="flex items-start gap-2 text-xs text-[#991B1B]">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  Are you sure you want to reset your financial plan data? This action will clear current session data.
+                  {user
+                    ? 'This permanently deletes your budget plan, commitments, expenses, transactions, roadmap, insights, and badges from Firestore. Your account login and consent records stay intact.'
+                    : 'Are you sure you want to reset your local demo financial plan back to default sample values?'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    onResetData();
-                    setConfirmDelete(false);
-                    onClose();
+                  disabled={isErasing}
+                  onClick={async () => {
+                    setIsErasing(true);
+                    try {
+                      if (user && onEraseFirestoreData) {
+                        await onEraseFirestoreData();
+                      } else {
+                        onResetData();
+                      }
+                      setConfirmDelete(false);
+                      onClose();
+                    } finally {
+                      setIsErasing(false);
+                    }
                   }}
-                  className="flex-1 py-2 bg-[#DC2626] text-white rounded-xl text-xs font-bold hover:bg-[#B91C1C] transition-colors"
+                  className="flex-1 py-2 bg-[#DC2626] text-white rounded-xl text-xs font-bold hover:bg-[#B91C1C] disabled:opacity-60 transition-colors"
                 >
-                  Yes, Reset Data
+                  {isErasing ? 'Erasing...' : user ? 'Yes, Erase My Data' : 'Yes, Reset Demo'}
                 </button>
                 <button
+                  disabled={isErasing}
                   onClick={() => setConfirmDelete(false)}
                   className="flex-1 py-2 bg-white border border-[#DDD7CD] rounded-xl text-xs font-semibold text-[#122B1E] hover:bg-[#FAF8F5]"
                 >

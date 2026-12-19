@@ -20,6 +20,7 @@ import {
   FinancialTransaction,
   CalculatedPlan,
   DayForecastPoint,
+  SavingsGoal,
 } from './types/finance';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
@@ -31,6 +32,9 @@ import {
   saveUserBudget,
   saveTransaction,
   deleteTransaction,
+  saveCommitmentToFirestore,
+  deleteCommitmentFromFirestore,
+  resetUserFirestoreData,
   subscribeToGamificationProfile,
   saveGamificationProfileToFirestore,
 } from './services/firebase';
@@ -44,7 +48,7 @@ import { RiskAlertsBanner } from './components/RiskAlertsBanner';
 import { DecisionSimulator } from './components/DecisionSimulator';
 import { AICoachPanel } from './components/AICoachPanel';
 import { VoiceAssistant } from './components/VoiceAssistant';
-import { SavingsGoalCard } from './components/SavingsGoalCard';
+import { SavingsGoalCard, getEffectiveSavingsGoals } from './components/SavingsGoalCard';
 import { CommitmentsList } from './components/CommitmentsList';
 import { ForecastAndHealth } from './components/ForecastAndHealth';
 import { TransactionsSection } from './components/TransactionsSection';
@@ -156,8 +160,14 @@ function PocketwiseDashboard() {
     loadGamificationProfile(user?.uid)
   );
 
-  // 3D Cinematic Startup Sequence State - plays every time website opens
-  const [showCinematicStartup, setShowCinematicStartup] = useState<boolean>(true);
+  // 3D Cinematic Startup Sequence State - plays once per browser session (replayable from Header)
+  const [showCinematicStartup, setShowCinematicStartup] = useState<boolean>(() => {
+    try {
+      return !sessionStorage.getItem('pocketwise_3d_startup_seen');
+    } catch {
+      return true;
+    }
+  });
 
   // Sync with real Firestore when user is authenticated
   useEffect(() => {
@@ -579,7 +589,29 @@ function PocketwiseDashboard() {
     setTransactions([]);
     setSimulation(INITIAL_SIMULATION);
     setPreviousCommittedState(null);
-    triggerToast('Demo Reset', 'Reset all numbers back to default baseline.');
+    triggerToast('Demo Reset', 'Reset local preview back to default sample values.');
+  };
+
+  const handleEraseFirestoreData = async () => {
+    if (!user) {
+      handleResetAll();
+      return;
+    }
+    try {
+      await resetUserFirestoreData(user.uid);
+      setBudget(EMPTY_BUDGET);
+      setCommitments([]);
+      setPastExpenses([]);
+      setTransactions([]);
+      setSimulation(INITIAL_SIMULATION);
+      setPreviousCommittedState(null);
+      setGamificationProfile(loadGamificationProfile(user.uid));
+      triggerToast('Cloud Data Erased', 'Your financial records were permanently deleted from Firestore.');
+      setShowAIOnboardingModal(true);
+    } catch (err) {
+      console.error('Failed to erase Firestore data:', err);
+      triggerToast('Erase Failed', 'Could not erase cloud records. Please check your connection and try again.');
+    }
   };
 
   // Subscriptions Pause / Resume
@@ -642,39 +674,89 @@ function PocketwiseDashboard() {
     const updated = [...commitments, newItem];
     setCommitments(updated);
     if (user) {
-      saveUserPlanFull(user.uid, budget, updated, pastExpenses).catch(console.error);
+      saveCommitmentToFirestore(user.uid, newItem).catch(console.error);
     }
     triggerToast('Commitment Added', `Added ${newItem.name} (${formatINR(newItem.amount)}).`);
   };
 
-  const handleAddSavingsDeposit = async (amount: number) => {
+  const handleUpdateCommitment = async (updatedItem: CommitmentItem) => {
+    const updated = commitments.map((c) => (c.id === updatedItem.id ? updatedItem : c));
+    setCommitments(updated);
+    if (user) {
+      saveCommitmentToFirestore(user.uid, updatedItem).catch(console.error);
+    }
+    triggerToast('Commitment Updated', `Saved changes to ${updatedItem.name}.`);
+  };
+
+  const handleDeleteCommitment = async (id: string) => {
+    const target = commitments.find((c) => c.id === id);
+    const updated = commitments.filter((c) => c.id !== id);
+    setCommitments(updated);
+    if (user) {
+      deleteCommitmentFromFirestore(user.uid, id).catch(console.error);
+    }
+    triggerToast('Commitment Deleted', target ? `Removed ${target.name}.` : 'Commitment removed.');
+  };
+
+  const handleSaveGoals = async (goals: SavingsGoal[]) => {
+    const totalTarget = goals.reduce((sum, g) => sum + Math.max(0, g.target), 0);
+    const totalCurrent = goals.reduce((sum, g) => sum + Math.max(0, g.current), 0);
     const updatedBudget: BudgetData = {
       ...budget,
-      savingsGoalCurrent: Math.min(budget.savingsGoalTarget, budget.savingsGoalCurrent + amount),
+      savingsGoals: goals,
+      savingsGoalTarget: totalTarget,
+      savingsGoalCurrent: totalCurrent,
     };
-    const updatedExpenses: PastExpenseItem[] = [
-      ...pastExpenses,
-      {
-        id: `exp-${Date.now()}`,
-        name: 'Transferred to Rainy-Day Savings',
-        amount,
-        day: budget.currentDay,
-        date: getCurrentClock(budget.timezone).isoDate,
-        category: 'savings',
-        essential: true,
-      },
-    ];
+    setBudget(updatedBudget);
+    if (user) {
+      saveUserBudget(user.uid, updatedBudget).catch(console.error);
+    }
+    triggerToast('Savings Goals Saved', `Tracking ${goals.length} savings ${goals.length === 1 ? 'goal' : 'goals'} (${formatINR(totalTarget)} target).`);
+  };
+
+  const handleAddSavingsDeposit = async (amount: number, goalId?: string) => {
+    const currentGoals = getEffectiveSavingsGoals(budget);
+    const targetGoal = currentGoals.find((g) => g.id === goalId) || currentGoals[0];
+    const updatedGoals = targetGoal
+      ? currentGoals.map((g) =>
+          g.id === targetGoal.id
+            ? { ...g, current: Math.min(g.target, g.current + amount) }
+            : g
+        )
+      : currentGoals;
+    const totalTarget = updatedGoals.reduce((sum, g) => sum + Math.max(0, g.target), 0);
+    const totalCurrent = updatedGoals.reduce((sum, g) => sum + Math.max(0, g.current), 0);
+
+    const updatedBudget: BudgetData = {
+      ...budget,
+      savingsGoals: updatedGoals,
+      savingsGoalTarget: totalTarget,
+      savingsGoalCurrent: totalCurrent,
+    };
+    const transferTx: FinancialTransaction = {
+      id: `tx-sav-${Date.now()}`,
+      name: `Saved to ${targetGoal?.name || 'Savings Goal'}`,
+      amount,
+      currency: budget.currency,
+      category: 'savings',
+      type: 'actual_expense',
+      status: 'completed',
+      date: getCurrentClock(budget.timezone).isoDate,
+      isPaid: true,
+      createdAt: new Date().toISOString(),
+    };
 
     setBudget(updatedBudget);
-    setPastExpenses(updatedExpenses);
+    setTransactions((prev) => [transferTx, ...prev]);
 
     if (user) {
-      saveUserPlanFull(user.uid, updatedBudget, commitments, updatedExpenses).catch(console.error);
+      saveUserBudget(user.uid, updatedBudget).catch(console.error);
+      saveTransaction(user.uid, transferTx).catch(console.error);
     }
 
     triggerToast(
       'Savings Deposited',
-      `Transferred ${formatINR(amount)} into your savings reserve!`
+      `Transferred ${formatINR(amount)} into ${targetGoal?.name || 'your savings reserve'}!`
     );
   };
 
@@ -822,9 +904,9 @@ function PocketwiseDashboard() {
         onTimezoneChange={handleTimezoneChange}
       />
 
-      {/* PHASE 6: Modular Section Navigation Bar */}
-      <nav className="bg-white border-b border-[#E8E3DA] sticky top-0 z-20 shadow-xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-3">
+      {/* PHASE 6: Compact Sticky Section Navigation Bar */}
+      <nav className="bg-white/95 backdrop-blur-md border-b border-[#E8E3DA] sticky top-0 z-30 shadow-xs">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-1.5 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {[
               { id: 'all' as const, label: 'All Sections', badge: 'Full', icon: Layers },
@@ -1018,6 +1100,8 @@ function PocketwiseDashboard() {
               onTogglePauseSubscription={handleTogglePauseSubscription}
               onMarkPaid={handleMarkPaid}
               onAddCommitment={handleAddCommitment}
+              onUpdateCommitment={handleUpdateCommitment}
+              onDeleteCommitment={handleDeleteCommitment}
             />
           </section>
         )}
@@ -1042,15 +1126,14 @@ function PocketwiseDashboard() {
               </div>
             </div>
 
-            <div className="max-w-2xl">
-              <SavingsGoalCard
-                budget={budget}
-                currentPlan={currentPlan}
-                simulatedPlan={simulatedPlan}
-                isSimulating={isSimulating}
-                onAddSavingsDeposit={handleAddSavingsDeposit}
-              />
-            </div>
+            <SavingsGoalCard
+              budget={budget}
+              currentPlan={currentPlan}
+              simulatedPlan={simulatedPlan}
+              isSimulating={isSimulating}
+              onAddSavingsDeposit={handleAddSavingsDeposit}
+              onSaveGoals={handleSaveGoals}
+            />
           </section>
         )}
 
@@ -1088,6 +1171,9 @@ function PocketwiseDashboard() {
               simulatedPlan={simulatedPlan}
               isSimulating={isSimulating}
               emergencyBuffer={budget.emergencyBuffer}
+              currentDay={budget.currentDay}
+              totalDays={budget.totalDays}
+              isDemoMode={!user}
             />
           </section>
         )}
@@ -1163,9 +1249,11 @@ function PocketwiseDashboard() {
         onOpenPrivacyPage={() => navigateToView('privacy-policy')}
         onOpenTermsPage={() => navigateToView('terms-and-conditions')}
         onResetData={handleResetAll}
+        onEraseFirestoreData={handleEraseFirestoreData}
         budgetData={budget}
         commitmentsData={commitments}
         expensesData={pastExpenses}
+        transactionsData={transactions}
       />
 
       {/* AI Onboarding Financial Interview Modal */}
@@ -1196,12 +1284,17 @@ function PocketwiseDashboard() {
         currency={budget.currency}
       />
 
-      {/* Expense History Ledger Modal */}
+      {/* Quick Log Expense & History Ledger Modal */}
       <ExpenseHistoryModal
         isOpen={showExpenseModal}
         onClose={() => setShowExpenseModal(false)}
         expenses={pastExpenses}
+        transactions={transactions}
         totalSpent={currentPlan.spentSoFar}
+        currency={budget.currency}
+        timezone={budget.timezone}
+        onAddTransaction={handleAddTransaction}
+        onDeleteTransaction={handleDeleteTransaction}
       />
 
       {/* How Pocketwise Works Guide Modal */}
@@ -1210,9 +1303,9 @@ function PocketwiseDashboard() {
         onClose={() => setShowHowItWorksModal(false)}
       />
 
-      {/* Toast Notification with Undo */}
+      {/* Toast Notification with Undo (positioned left on sm+ so it never overlaps the AI button) */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-[#133226] text-white p-4 rounded-2xl shadow-xl border border-[#234E3C] max-w-sm flex items-start gap-3 animate-slideUp">
+        <div className="fixed bottom-20 left-4 right-4 sm:right-auto sm:bottom-6 sm:left-6 z-50 bg-[#133226] text-white p-4 rounded-2xl shadow-xl border border-[#234E3C] sm:max-w-sm flex items-start gap-3 animate-slideUp">
           <CheckCircle2 className="w-5 h-5 text-[#D4F478] shrink-0 mt-0.5" />
           <div className="flex-1 space-y-0.5">
             <p className="text-xs font-bold text-white">{toastMessage.title}</p>

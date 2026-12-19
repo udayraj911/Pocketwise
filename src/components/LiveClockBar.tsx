@@ -71,7 +71,7 @@ export const LiveClockBar: React.FC<LiveClockBarProps> = ({
             </button>
 
             {showTzDropdown && (
-              <div className="absolute left-0 top-full mt-1 w-64 bg-white rounded-xl shadow-lg border border-[#E8E3DA] p-1.5 z-40">
+              <div className="absolute left-1/2 -translate-x-1/2 md:left-0 md:translate-x-0 top-full mt-1 w-64 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-lg border border-[#E8E3DA] p-1.5 z-40">
                 <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8B9B90]">
                   Select Timezone
                 </div>
@@ -97,14 +97,14 @@ export const LiveClockBar: React.FC<LiveClockBarProps> = ({
         </div>
 
         {/* Right: Selected Financial Plan Date Range & Remaining Days */}
-        <div className="flex items-center gap-2 text-xs">
-          <div className="flex items-center gap-1.5 text-[#1C2B22] bg-white px-2.5 py-1 rounded-lg border border-[#E0DAD0] shadow-2xs">
-            <CalendarDays className="w-3.5 h-3.5 text-[#133226]" />
+        <div className="flex items-center justify-center gap-2 text-xs flex-wrap">
+          <div className="flex items-center flex-wrap justify-center gap-x-1.5 gap-y-0.5 text-[#1C2B22] bg-white px-2.5 py-1 rounded-lg border border-[#E0DAD0] shadow-2xs">
+            <CalendarDays className="w-3.5 h-3.5 text-[#133226] shrink-0" />
             <span className="font-semibold">
               Plan: {formatDateHuman(budget.planStartDate, budget.timezone)} – {formatDateHuman(budget.planEndDate, budget.timezone)}
             </span>
             <span className="text-[#8B9B90]">·</span>
-            <span className="font-bold text-[#133226]">
+            <span className="font-bold text-[#133226] whitespace-nowrap">
               {budget.totalDays - budget.currentDay} days left
             </span>
           </div>

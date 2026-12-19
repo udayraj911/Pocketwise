@@ -21,7 +21,9 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocs,
   setDoc,
+  deleteDoc,
   collection,
   onSnapshot,
   query,
@@ -433,6 +435,60 @@ export async function saveGamificationProfileToFirestore(userId: string, profile
   }
 }
 
+export async function saveCommitmentToFirestore(userId: string, item: CommitmentItem): Promise<void> {
+  const cRef = doc(db, 'users', userId, 'commitments', item.id);
+  try {
+    await setDoc(
+      cRef,
+      {
+        ...item,
+        userId,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${userId}/commitments/${item.id}`);
+  }
+}
+
+export async function deleteCommitmentFromFirestore(userId: string, commitmentId: string): Promise<void> {
+  const cRef = doc(db, 'users', userId, 'commitments', commitmentId);
+  try {
+    await deleteDoc(cRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${userId}/commitments/${commitmentId}`);
+  }
+}
+
+// Erase user financial records from Firestore while preserving legal consent audit logs
+export async function resetUserFirestoreData(userId: string): Promise<void> {
+  const subcollections = ['commitments', 'expenses', 'transactions', 'roadmap', 'insights', 'gamification', 'budgetPlan'];
+  const docRefsToDelete: ReturnType<typeof doc>[] = [];
+
+  try {
+    for (const sub of subcollections) {
+      const colRef = collection(db, 'users', userId, sub);
+      const snap = await getDocs(colRef);
+      snap.forEach((d) => {
+        docRefsToDelete.push(doc(db, 'users', userId, sub, d.id));
+      });
+    }
+
+    // Commit deletions in batches safely under Firestore's 500-write limit
+    const chunkSize = 400;
+    for (let i = 0; i < docRefsToDelete.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      for (const ref of docRefsToDelete.slice(i, i + chunkSize)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${userId}/reset_all`);
+  }
+}
+
 // Legal Consent Audit Trail
 export async function recordUserConsent(
   userId: string,
@@ -456,5 +512,3 @@ export async function recordUserConsent(
     console.warn('Could not record legal consent event:', error);
   }
 }
-
-

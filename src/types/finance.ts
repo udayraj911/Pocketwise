@@ -31,6 +31,14 @@ export interface PastExpenseItem {
   essential: boolean;
 }
 
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target: number;
+  current: number;
+  note?: string;
+}
+
 export interface BudgetData {
   monthlyIncome: number;
   currentDay: number;
@@ -44,6 +52,7 @@ export interface BudgetData {
   emergencyBuffer: number;
   savingsGoalTarget: number;
   savingsGoalCurrent: number;
+  savingsGoals?: SavingsGoal[];
   currentCash?: number; // Real available cash starting balance
   isOnboardingComplete?: boolean;
 }

@@ -6,7 +6,6 @@
 import React, { useState } from 'react';
 import {
   ShieldCheck,
-  Repeat,
   CheckCircle2,
   PauseCircle,
   PlayCircle,
@@ -15,10 +14,11 @@ import {
   Phone,
   Music,
   Wifi,
-  AlertCircle,
-  Sparkles,
+  Pencil,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { CommitmentItem } from '../types/finance';
+import { CommitmentItem, Frequency } from '../types/finance';
 import { formatINR } from '../utils/financeCalculations';
 
 interface CommitmentsListProps {
@@ -28,6 +28,8 @@ interface CommitmentsListProps {
   onTogglePauseSubscription: (id: string) => void;
   onMarkPaid: (id: string) => void;
   onAddCommitment: (commitment: CommitmentItem) => void;
+  onUpdateCommitment: (commitment: CommitmentItem) => void;
+  onDeleteCommitment: (id: string) => void;
 }
 
 export const CommitmentsList: React.FC<CommitmentsListProps> = ({
@@ -37,16 +39,22 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
   onTogglePauseSubscription,
   onMarkPaid,
   onAddCommitment,
+  onUpdateCommitment,
+  onDeleteCommitment,
 }) => {
+  const safeTotalDays = Math.max(1, totalDays || 30);
   const [filter, setFilter] = useState<'all' | 'essential' | 'subscription'>('all');
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newAmount, setNewAmount] = useState<number>(300);
-  const [newDueDate, setNewDueDate] = useState<number>(15);
-  const [newCategory, setNewCategory] = useState<'essential' | 'subscription'>('essential');
+  const [showModal, setShowModal] = useState(false);
+  const [editingItem, setEditingItem] = useState<CommitmentItem | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-  const daysLeft = Math.max(0, totalDays - currentDay);
-  const remainingWeeks = Math.ceil(daysLeft / 7);
+  // Modal form fields
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState<number>(300);
+  const [dueDateDay, setDueDateDay] = useState<number>(Math.min(15, safeTotalDays));
+  const [category, setCategory] = useState<'essential' | 'subscription'>('essential');
+  const [frequency, setFrequency] = useState<Frequency>('monthly');
+  const [note, setNote] = useState('');
 
   const filtered = commitments.filter((item) => {
     if (filter === 'essential') return item.category === 'essential';
@@ -54,29 +62,60 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
     return true;
   });
 
-  const musicSub = commitments.find((c) => c.id === 'com-music');
-  const isMusicPaused = musicSub?.isPaused;
-  const musicPotentialSavings = (musicSub?.amount || 199) * remainingWeeks;
-  const dailyBoostFromMusic = Math.round(musicPotentialSavings / Math.max(1, daysLeft));
+  const openAddModal = () => {
+    setEditingItem(null);
+    setTitle('');
+    setAmount(300);
+    setDueDateDay(Math.min(Math.max(1, currentDay + 3), safeTotalDays));
+    setCategory('essential');
+    setFrequency('monthly');
+    setNote('');
+    setShowModal(true);
+  };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const openEditModal = (item: CommitmentItem) => {
+    setEditingItem(item);
+    setTitle(item.name);
+    setAmount(item.amount);
+    setDueDateDay(Math.min(Math.max(1, item.dueDateDay || 1), safeTotalDays));
+    setCategory(item.category === 'subscription' ? 'subscription' : 'essential');
+    setFrequency(item.frequency || (item.category === 'subscription' ? 'weekly' : 'monthly'));
+    setNote(item.note || '');
+    setShowModal(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || newAmount <= 0) return;
+    if (!title.trim() || amount <= 0) return;
 
-    const newItem: CommitmentItem = {
-      id: `com-custom-${Date.now()}`,
-      name: newTitle.trim(),
-      category: newCategory,
-      amount: newAmount,
-      dueDateDay: newDueDate,
-      isPaid: false,
-      frequency: newCategory === 'subscription' ? 'weekly' : 'monthly',
-      note: 'User added custom commitment.',
-    };
+    const clampedDay = Math.min(Math.max(1, Math.round(dueDateDay)), safeTotalDays);
 
-    onAddCommitment(newItem);
-    setNewTitle('');
-    setShowAddModal(false);
+    if (editingItem) {
+      onUpdateCommitment({
+        ...editingItem,
+        name: title.trim(),
+        category,
+        amount,
+        dueDateDay: clampedDay,
+        frequency,
+        note: note.trim() || undefined,
+      });
+    } else {
+      const newItem: CommitmentItem = {
+        id: `com-custom-${Date.now()}`,
+        name: title.trim(),
+        category,
+        amount,
+        dueDateDay: clampedDay,
+        isPaid: false,
+        frequency,
+        note: note.trim() || undefined,
+      };
+      onAddCommitment(newItem);
+    }
+
+    setShowModal(false);
+    setEditingItem(null);
   };
 
   const getIcon = (type?: string) => {
@@ -99,135 +138,65 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
       {/* Header and Filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F0EBE2]">
         <div>
-          <h3 className="text-xl font-bold text-[#1C2B22]">
-            Commitments & Subscriptions
+          <h3 className="text-lg sm:text-xl font-bold text-[#1C2B22]">
+            Commitments &amp; Subscriptions
           </h3>
           <p className="text-xs text-[#5E7166] mt-0.5">
-            Upcoming essentials that must be protected vs flexible recurring services.
+            Track, edit, pause, settle, or remove fixed bills and recurring subscriptions.
           </p>
         </div>
 
-        {/* Filter controls & Add Action */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#F2EDE4] rounded-xl text-xs font-semibold">
-            <button
-              onClick={() => setFilter('all')}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${
-                filter === 'all'
-                  ? 'bg-white text-[#133226] shadow-xs'
-                  : 'text-[#5E7166] hover:text-[#133226]'
-              }`}
-            >
-              All ({commitments.length})
-            </button>
-            <button
-              onClick={() => setFilter('essential')}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${
-                filter === 'essential'
-                  ? 'bg-white text-[#133226] shadow-xs'
-                  : 'text-[#5E7166] hover:text-[#133226]'
-              }`}
-            >
-              Essentials
-            </button>
-            <button
-              onClick={() => setFilter('subscription')}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${
-                filter === 'subscription'
-                  ? 'bg-white text-[#133226] shadow-xs'
-                  : 'text-[#5E7166] hover:text-[#133226]'
-              }`}
-            >
-              Subscriptions
-            </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center bg-[#F2EDE4] p-1 rounded-xl text-xs font-semibold">
+            {(['all', 'essential', 'subscription'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setFilter(tab)}
+                className={`px-3 py-1 rounded-lg capitalize transition-colors ${
+                  filter === tab
+                    ? 'bg-[#133226] text-[#D4F478]'
+                    : 'text-[#5E7166] hover:text-[#1C2B22]'
+                }`}
+              >
+                {tab === 'all' ? 'All' : tab === 'essential' ? 'Bills' : 'Subs'}
+              </button>
+            ))}
           </div>
 
           <button
-            onClick={() => setShowAddModal(true)}
-            className="w-8 h-8 rounded-xl bg-[#FAF8F5] border border-[#E0DAD0] hover:bg-[#EFEAE0] flex items-center justify-center text-[#133226] transition-colors"
-            title="Add a custom commitment"
+            onClick={openAddModal}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#133226] text-[#D4F478] hover:bg-[#1C4233] text-xs font-bold transition-colors shrink-0"
+            title="Add commitment or subscription"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add</span>
           </button>
         </div>
       </div>
-
-      {/* Subscription Pause Spotlight Explainer (Required in prompt) */}
-      {musicSub && (
-        <div className="mt-4 p-4 rounded-2xl bg-[#F7F5F0] border border-[#E8E2D6] flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isMusicPaused ? 'bg-[#FEE5D8] text-[#C2410C]' : 'bg-[#D4F478] text-[#0D281E]'}`}>
-              <Music className="w-4 h-4" />
-            </div>
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#1C2B22]">
-                  Interactive Spotlight: Music Subscription (₹199 / week)
-                </span>
-                <span className="text-[10px] font-semibold uppercase text-[#5E7166]">
-                  {isMusicPaused ? 'Currently Paused' : 'Active'}
-                </span>
-              </div>
-              <p className="text-xs text-[#5E7166]">
-                {isMusicPaused ? (
-                  <>
-                    <strong className="text-[#133226]">Paused:</strong> You saved <strong>{formatINR(musicPotentialSavings)}</strong> for the rest of this month! Your safe daily allowance gained <strong>+{formatINR(dailyBoostFromMusic)}/day</strong>.
-                  </>
-                ) : (
-                  <>
-                    Active recurring cost: ~{formatINR(musicPotentialSavings)} will be charged over the next {remainingWeeks} weeks. Pausing it frees up <strong>+{formatINR(dailyBoostFromMusic)}/day</strong> for casual spending.
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => onTogglePauseSubscription(musicSub.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
-              isMusicPaused
-                ? 'bg-[#133226] text-[#D4F478] hover:bg-[#1C4233]'
-                : 'bg-white border border-[#DDD7CD] text-[#5E7166] hover:text-[#1C2B22] hover:bg-[#FAF8F5]'
-            }`}
-          >
-            {isMusicPaused ? (
-              <>
-                <PlayCircle className="w-3.5 h-3.5" />
-                <span>Resume Subscription</span>
-              </>
-            ) : (
-              <>
-                <PauseCircle className="w-3.5 h-3.5" />
-                <span>Pause to Save ₹{musicPotentialSavings}</span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
 
       {/* Commitments List Rows */}
       <div className="divide-y divide-[#F0EBE2] mt-2">
         {filtered.map((item) => {
           const isDueSoon = !item.isPaid && item.dueDateDay > currentDay && item.dueDateDay <= currentDay + 5;
-          const isPastDue = !item.isPaid && item.dueDateDay < currentDay;
+          const isPastDue = !item.isPaid && !item.isPaused && item.dueDateDay < currentDay;
+          const isConfirmingDelete = pendingDeleteId === item.id;
 
           return (
             <div
               key={item.id}
               className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF8F5]/60 transition-colors px-2 rounded-xl"
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#F2EDE4] flex items-center justify-center shrink-0 mt-0.5">
                   {getIcon(item.iconType)}
                 </div>
 
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-bold text-[#1C2B22]">
+                    <span className={`text-sm font-bold text-[#1C2B22] ${item.isPaused ? 'line-through opacity-60' : ''}`}>
                       {item.name}
                     </span>
 
-                    {/* Unboxed category label */}
                     <span className="text-xs text-[#5E7166]">
                       {item.category === 'essential' ? 'Essential Living' : 'Recurring Subscription'}
                     </span>
@@ -239,70 +208,139 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
                       </span>
                     )}
 
-                    {isDueSoon && (
+                    {item.isPaused && (
+                      <span className="text-[11px] text-[#9A3412] bg-[#FEE5D8] px-1.5 py-0.5 rounded font-semibold">
+                        Paused
+                      </span>
+                    )}
+
+                    {isDueSoon && !item.isPaused && (
                       <span className="text-xs text-[#C2410C] font-semibold">
-                        Due in {item.dueDateDay - currentDay} days
+                        Due in {item.dueDateDay - currentDay}d
+                      </span>
+                    )}
+
+                    {isPastDue && (
+                      <span className="text-xs text-[#B91C1C] font-semibold">
+                        Past due (Day {item.dueDateDay})
                       </span>
                     )}
                   </div>
 
                   <p className="text-xs text-[#5E7166]">
-                    {item.note || `Due on Day ${item.dueDateDay} of 30`}
+                    {item.note || `Due on Day ${item.dueDateDay} of ${safeTotalDays}`}
                     {item.frequency === 'weekly' && ` · ${item.isPaused ? 'Paused' : 'Billed weekly'}`}
+                    {item.frequency === 'once' && ' · One-time'}
                   </p>
                 </div>
               </div>
 
-              {/* Amount and Action */}
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                <div className="text-right">
+              {/* Amount and Actions */}
+              <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 flex-wrap">
+                <div className="text-left sm:text-right mr-1">
                   <div className="text-base font-extrabold tabular-nums text-[#1C2B22]">
                     {formatINR(item.amount)}
-                    {item.frequency === 'weekly' && <span className="text-xs font-normal text-[#5E7166]">/wk</span>}
+                    {item.frequency === 'weekly' && (
+                      <span className="text-xs font-normal text-[#5E7166]">/wk</span>
+                    )}
                   </div>
                   <span className="text-[11px] text-[#8B9B90]">
-                    {item.isPaid ? 'Settled this cycle' : `Due on Day ${item.dueDateDay}`}
+                    {item.isPaid ? 'Settled this cycle' : `Due Day ${item.dueDateDay}`}
                   </span>
                 </div>
 
-                {item.category === 'subscription' ? (
-                  <button
-                    onClick={() => onTogglePauseSubscription(item.id)}
-                    className="p-2 rounded-lg text-xs font-semibold border border-[#E0DAD0] hover:bg-[#F2EDE4] text-[#133226] transition-colors"
-                    title={item.isPaused ? 'Resume' : 'Pause subscription'}
-                  >
-                    {item.isPaused ? <PlayCircle className="w-4 h-4" /> : <PauseCircle className="w-4 h-4" />}
-                  </button>
-                ) : !item.isPaid ? (
-                  <button
-                    onClick={() => onMarkPaid(item.id)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F2EDE4] hover:bg-[#E5DFD4] text-[#133226] transition-colors"
-                  >
-                    Mark Paid
-                  </button>
+                {isConfirmingDelete ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        onDeleteCommitment(item.id);
+                        setPendingDeleteId(null);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#DC2626] text-white hover:bg-[#B91C1C] transition-colors"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      onClick={() => setPendingDeleteId(null)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#F2EDE4] text-[#1C2B22] hover:bg-[#E5DFD4] transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 ) : (
-                  <span className="text-xs text-[#20703B] font-medium px-2">Settled</span>
+                  <div className="flex items-center gap-1.5">
+                    {item.category === 'subscription' ? (
+                      <button
+                        onClick={() => onTogglePauseSubscription(item.id)}
+                        className="p-2 rounded-lg text-xs font-semibold border border-[#E0DAD0] hover:bg-[#F2EDE4] text-[#133226] transition-colors"
+                        title={item.isPaused ? 'Resume subscription' : 'Pause subscription'}
+                        aria-label={item.isPaused ? `Resume ${item.name}` : `Pause ${item.name}`}
+                      >
+                        {item.isPaused ? <PlayCircle className="w-4 h-4" /> : <PauseCircle className="w-4 h-4" />}
+                      </button>
+                    ) : !item.isPaid ? (
+                      <button
+                        onClick={() => onMarkPaid(item.id)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F2EDE4] hover:bg-[#E5DFD4] text-[#133226] transition-colors"
+                      >
+                        Mark Paid
+                      </button>
+                    ) : (
+                      <span className="text-xs text-[#20703B] font-medium px-1.5">Settled</span>
+                    )}
+
+                    <button
+                      onClick={() => openEditModal(item)}
+                      className="p-2 rounded-lg text-[#5E7166] hover:text-[#133226] hover:bg-[#F2EDE4] transition-colors"
+                      title="Edit commitment"
+                      aria-label={`Edit ${item.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setPendingDeleteId(item.id)}
+                      className="p-2 rounded-lg text-[#8B9B90] hover:text-[#C2410C] hover:bg-[#FEE5D8]/60 transition-colors"
+                      title="Delete commitment"
+                      aria-label={`Delete ${item.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
           );
         })}
+
         {filtered.length === 0 && (
           <div className="py-8 text-center space-y-1.5">
             <p className="text-sm font-semibold text-[#1C2B22]">No commitments or subscriptions</p>
             <p className="text-xs text-[#5E7166]">
-              Click "+ Add Commitment" to track recurring rent, bills, or subscriptions.
+              Click &ldquo;Add&rdquo; to track recurring rent, bills, or subscriptions.
             </p>
           </div>
         )}
       </div>
 
-      {/* Add Commitment Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-xl border border-[#E8E3DA] space-y-4">
-            <h4 className="text-lg font-bold text-[#1C2B22]">Add New Commitment</h4>
-            <form onSubmit={handleCreate} className="space-y-3.5">
+      {/* Add / Edit Commitment Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-xl border border-[#E8E3DA] space-y-4 animate-slideUp">
+            <div className="flex items-center justify-between">
+              <h4 className="text-lg font-bold text-[#1C2B22]">
+                {editingItem ? 'Edit Commitment' : 'Add New Commitment'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="w-8 h-8 rounded-xl hover:bg-[#F2EDE4] flex items-center justify-center text-[#5E7166]"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-[#5E7166] mb-1">
                   Name / Description
@@ -310,14 +348,14 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Laundry card, Library deposit"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="e.g. Hostel Rent, Wi-Fi, Music Plan"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#DDD7CD] focus:outline-none focus:ring-2 focus:ring-[#133226]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#5E7166] mb-1">
                     Amount (INR)
@@ -325,62 +363,99 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
                   <input
                     type="number"
                     min={1}
+                    step="any"
                     required
-                    value={newAmount}
-                    onChange={(e) => setNewAmount(Number(e.target.value))}
+                    value={amount}
+                    onChange={(e) => setAmount(Number(e.target.value))}
                     className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#DDD7CD] focus:outline-none focus:ring-2 focus:ring-[#133226]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#5E7166] mb-1">
-                    Due Day (1–30)
+                    Due Day (1–{safeTotalDays})
                   </label>
                   <input
                     type="number"
                     min={1}
-                    max={30}
+                    max={safeTotalDays}
                     required
-                    value={newDueDate}
-                    onChange={(e) => setNewDueDate(Number(e.target.value))}
+                    value={dueDateDay}
+                    onChange={(e) => setDueDateDay(Number(e.target.value))}
                     className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#DDD7CD] focus:outline-none focus:ring-2 focus:ring-[#133226]"
                   />
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5E7166] mb-1">
+                    Classification
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory('essential');
+                        if (frequency === 'weekly') setFrequency('monthly');
+                      }}
+                      className={`py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                        category === 'essential'
+                          ? 'bg-[#133226] text-white border-[#133226]'
+                          : 'bg-white text-[#5E7166] border-[#DDD7CD]'
+                      }`}
+                    >
+                      Essential
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory('subscription');
+                        setFrequency('weekly');
+                      }}
+                      className={`py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                        category === 'subscription'
+                          ? 'bg-[#133226] text-white border-[#133226]'
+                          : 'bg-white text-[#5E7166] border-[#DDD7CD]'
+                      }`}
+                    >
+                      Subscription
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5E7166] mb-1">
+                    Frequency
+                  </label>
+                  <select
+                    value={frequency}
+                    onChange={(e) => setFrequency(e.target.value as Frequency)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#DDD7CD] bg-white text-[#1C2B22] focus:outline-none focus:ring-2 focus:ring-[#133226]"
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="once">One-time</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#5E7166] mb-1">
-                  Classification
+                  Note (optional)
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setNewCategory('essential')}
-                    className={`py-2 text-xs font-semibold rounded-xl border ${
-                      newCategory === 'essential'
-                        ? 'bg-[#133226] text-white border-[#133226]'
-                        : 'bg-white text-[#5E7166] border-[#DDD7CD]'
-                    }`}
-                  >
-                    Essential Living
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewCategory('subscription')}
-                    className={`py-2 text-xs font-semibold rounded-xl border ${
-                      newCategory === 'subscription'
-                        ? 'bg-[#133226] text-white border-[#133226]'
-                        : 'bg-white text-[#5E7166] border-[#DDD7CD]'
-                    }`}
-                  >
-                    Recurring Sub
-                  </button>
-                </div>
+                <input
+                  type="text"
+                  placeholder="Optional reminder or billing note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-[#DDD7CD] focus:outline-none focus:ring-2 focus:ring-[#133226]"
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={() => setShowModal(false)}
                   className="px-4 py-2 text-xs font-semibold text-[#5E7166] hover:bg-[#F2EDE4] rounded-xl transition-colors"
                 >
                   Cancel
@@ -389,7 +464,7 @@ export const CommitmentsList: React.FC<CommitmentsListProps> = ({
                   type="submit"
                   className="px-4 py-2 text-xs font-bold bg-[#133226] text-[#D4F478] rounded-xl hover:bg-[#1C4233] transition-colors"
                 >
-                  Save Commitment
+                  {editingItem ? 'Save Changes' : 'Save Commitment'}
                 </button>
               </div>
             </form>

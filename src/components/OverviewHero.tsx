@@ -80,7 +80,7 @@ export const OverviewHero: React.FC<OverviewHeroProps> = ({
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
           {/* Left Column: Visual Focal Anchor - Available Balance & 3D Dimensional Vault Ring */}
           <div className="flex-1 space-y-3">
-            <div className="flex items-center gap-3 text-xs text-[#A8C8B5]">
+            <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-[#A8C8B5]">
               <span className="font-semibold uppercase tracking-wider text-[#C8E8B6] flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-[#D4F478] animate-pulse" />
                 Available Remaining Balance
@@ -93,7 +93,7 @@ export const OverviewHero: React.FC<OverviewHeroProps> = ({
               {/* Main Balance Figures */}
               <div>
                 <div className="flex items-center gap-3 flex-wrap">
-                  <span className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight tabular-nums text-white">
+                  <span className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight tabular-nums text-white break-words">
                     {formatINR(activePlan.remainingBalance)}
                   </span>
 
